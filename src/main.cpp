@@ -241,9 +241,9 @@ static void textPlane(float cx,float cy,float cz,float sc,const std::string& t,f
 }
 
 // ---------- game ----------
-static const float PW=84, PH=52;          // pitch length (x) / width (z)
+static const float PW=96, PH=60;          // pitch length (x) / width (z)
 static const float GOAL_W=11, GOAL_H=2.6f;
-static const int TEAM_N=7;                // 7v7 incl goalkeeper
+static const int TEAM_N=11;               // 11v11 incl goalkeeper, 4-4-2
 struct Player{
   float x=0,z=0,fx=1,fz=0,phase=0,speed=0;
   float hx=0,hz=0;                        // home position
@@ -255,7 +255,7 @@ struct Player{
 struct Game{
   Player p[TEAM_N*2];
   float bx=0,bz=0,bvx=0,bvz=0,by=0.35f,bvy=0;
-  int owner=-1, controlled=5, score[2]={0,0};
+  int owner=-1, controlled=9, score[2]={0,0};
   float clock=0, matchLen=180, stateT=0, passLock=0, shotCd=0;
   int state=0; // 0 menu 1 play 2 goalpause 3 fulltime 4 help 5 pause 6 setpiece 7 halftime
   std::string banner; float bannerT=0;
@@ -276,9 +276,10 @@ static float frand(float a,float b){ return a+(b-a)*(rand()/(float)RAND_MAX); }
 
 static void formation(int team,int kickoffTeam){
   // home positions for team 0 (attacks +x); mirrored for team 1
-  static const float hx[TEAM_N]={-40,-30,-30,-16,-16,-4,-4};
-  static const float hz[TEAM_N]={0,-12,12,-14,14,-9,9};
-  static const int role[TEAM_N]={0,1,1,2,2,3,3};
+  // 4-4-2: GK; LB CB CB RB; LM CM CM RM; ST ST (team 0 attacks +x)
+  static const float hx[TEAM_N]={-45,-34,-36,-36,-34,-18,-20,-20,-18,-6,-6};
+  static const float hz[TEAM_N]={0,-19,-6.5f,6.5f,19,-21,-7,7,21,-8,8};
+  static const int role[TEAM_N]={0,1,1,1,1,2,2,2,2,3,3};
   for(int i=0;i<TEAM_N;i++){
     Player&pl=G.p[team*TEAM_N+i];
     float s=(team==0?1:-1);
@@ -288,15 +289,15 @@ static void formation(int team,int kickoffTeam){
     if(!pl.active){ pl.x=(team*4-2); pl.z=PH/2+5; }
   }
   if(kickoffTeam==team){
-    Player&fw=G.p[team*TEAM_N+5];
+    Player&fw=G.p[team*TEAM_N+9];
     fw.x=-1.2f*(team==0?1:-1); fw.z=0;
   }
 }
 static void kickoff(int kickoffTeam){
   formation(0,kickoffTeam); formation(1,kickoffTeam);
   G.bx=0;G.bz=0;G.bvx=0;G.bvz=0;G.by=0.35f;G.bvy=0;
-  G.owner=kickoffTeam*TEAM_N+5; G.lastTouch=kickoffTeam; G.pendingOffside=-1;
-  G.controlled=5; G.passLock=0.5f;
+  G.owner=kickoffTeam*TEAM_N+9; G.lastTouch=kickoffTeam; G.pendingOffside=-1;
+  G.controlled=9; G.passLock=0.5f;
 }
 static void startMatch(){
   G.score[0]=G.score[1]=0; G.clock=0; G.state=1;
@@ -672,8 +673,8 @@ static void updateGame(float dt,const Input& in){
       continue;
     }
     // off-ball positioning
-    float shift=G.bx*0.35f;
-    float tx=pl.hx+shift, tz=pl.hz+G.bz*0.18f;
+    float roleShift=(pl.role==1?0.30f:(pl.role==2?0.42f:0.48f));
+    float tx=pl.hx+G.bx*roleShift, tz=pl.hz*0.92f+G.bz*0.16f;
     bool myTeamHas=(ownerTeam==pl.team);
     bool chase=false;
     if(G.owner<0){
@@ -695,7 +696,7 @@ static void updateGame(float dt,const Input& in){
         if(rand()%100<chance){ giveBall(i); if(pl.team==0)G.controlled=i; }
       }
     } else {
-      tx+= (pl.team==0?7:-7); // push up in attack
+      tx+= (pl.team==0?1:-1)*(pl.role==3?6:(pl.role==2?5:3)); // push up in attack
     }
     if(chase) movePlayer(pl,G.bx,G.bz,pl.team==1?(G.difficulty==0?8.4f:9.2f):8.8f,dt);
     else movePlayer(pl,tx,tz,7.2f,dt);
@@ -759,6 +760,60 @@ static void updateGame(float dt,const Input& in){
       }
     }
   }
+}
+
+
+// ---------- TV broadcast camera ----------
+struct Cam{ float x=0,y=26,z=48,tx=0,ty=0,tz=-4,fov=56; int mode=0; bool init=false; };
+static Cam CAM; // mode 0 Broadcast 1 Wide 2 Close
+static const char* camModeName(){ return CAM.mode==0?"BROADCAST":(CAM.mode==1?"WIDE":"CLOSE"); }
+static float camLerp(float a,float b,float rate,float dt){
+  return a+(b-a)*(1.0f-expf(-rate*dt));
+}
+static void updateCamera(float t,float dt,bool snap=false){
+  float ex,ey,ez,tx,ty,tz,fov=56;
+  if(G.state==0||G.state==4){
+    // menu: slow orbit around the stadium
+    float a=t*0.07f;
+    ex=sinf(a)*58; ey=27+sinf(t*0.11f)*3; ez=cosf(a)*58;
+    tx=0; ty=1; tz=0; fov=54;
+    if(snap||!CAM.init){ CAM.x=ex;CAM.y=ey;CAM.z=ez;CAM.tx=tx;CAM.ty=ty;CAM.tz=tz;CAM.fov=fov;CAM.init=true; return; }
+    float r=1.2f;
+    CAM.x=camLerp(CAM.x,ex,r,dt); CAM.y=camLerp(CAM.y,ey,r,dt); CAM.z=camLerp(CAM.z,ez,r,dt);
+    CAM.tx=camLerp(CAM.tx,tx,r,dt); CAM.ty=camLerp(CAM.ty,ty,r,dt); CAM.tz=camLerp(CAM.tz,tz,r,dt);
+    CAM.fov=camLerp(CAM.fov,fov,r,dt);
+    return;
+  }
+  float zoomBase=(CAM.mode==1?1.28f:(CAM.mode==2?0.72f:1.0f));
+  if(G.state==2){
+    // goal celebration close-up: low camera near the goal / scorers
+    float gx=(G.lastScorer==0?PW/2:-PW/2);
+    float fx=clampf(G.bx,-PW/2+4,PW/2-4);
+    ex=fx+(gx>0?-9:9); ey=6.5f; ez=clampf(G.bz+17,10,34);
+    tx=fx; ty=1.2f; tz=G.bz*0.7f; fov=50;
+  } else if(G.state==6){
+    // set-piece camera: frame the taker and the target area
+    float dir=(G.setTeam==0?1:-1);
+    float focusX=G.setX+dir*(G.setKind==5?6:4);
+    ex=clampf(G.setX*0.82f,-34,34); ey=15*zoomBase+3; ez=33*zoomBase;
+    tx=focusX; ty=0.5f; tz=G.setZ*0.55f; fov=52;
+  } else {
+    // open play: follow ball with look-ahead, zoom by pitch zone
+    float attack=(G.owner>=0?(G.p[G.owner].team==0?1:-1):(G.bvx>1?1:(G.bvx<-1?-1:0)));
+    float focusX=G.bx+G.bvx*0.30f+attack*4.5f;
+    float zone=fabsf(G.bx)/(PW/2);            // 0 midfield .. 1 at goal
+    float dist=(50-15*zone)*zoomBase;         // zoom in near goals/box
+    float height=(30-9*zone)*zoomBase;
+    ex=clampf(focusX*0.78f,-36,36); ey=height; ez=dist;
+    tx=clampf(focusX,-PW/2+2,PW/2-2); ty=0; tz=-5+G.bz*0.22f;
+    fov=56-5*zone+(CAM.mode==1?4:0);
+  }
+  ex=clampf(ex,-40,40); ey=clampf(ey,5,38); ez=clampf(ez,14,60);
+  if(snap||!CAM.init){ CAM.x=ex;CAM.y=ey;CAM.z=ez;CAM.tx=tx;CAM.ty=ty;CAM.tz=tz;CAM.fov=fov;CAM.init=true; return; }
+  // smooth critically-damped style follow: no jitter, gentle pan/zoom
+  CAM.x=camLerp(CAM.x,ex,2.6f,dt); CAM.y=camLerp(CAM.y,ey,1.8f,dt); CAM.z=camLerp(CAM.z,ez,1.8f,dt);
+  CAM.tx=camLerp(CAM.tx,tx,3.2f,dt); CAM.ty=camLerp(CAM.ty,ty,2.5f,dt); CAM.tz=camLerp(CAM.tz,tz,2.5f,dt);
+  CAM.fov=camLerp(CAM.fov,fov,1.6f,dt);
 }
 
 // ---------- rendering ----------
@@ -1078,7 +1133,7 @@ static void panel(float x,float y,float w,float h,float r,float g,float b,float 
 }
 static void drawHUD(){
   begin2D();
-  panel(18,16,640,54,0.04f,0.10f,0.08f,0.82f);
+  panel(18,16,710,54,0.04f,0.10f,0.08f,0.82f);
   char buf[128];
   int mm=(int)(G.clock/60), ss=(int)G.clock%60;
   snprintf(buf,sizeof(buf),"PORAG %d - %d VISITORS   %02d:%02d %s",G.score[0],G.score[1],mm,ss,
@@ -1090,7 +1145,7 @@ static void drawHUD(){
     drawText(W-150,86,2.2f,G.cardShow==2?"RED":"YELLOW",1,1,1);
   }
   panel(14,H-42,880,32,0.04f,0.10f,0.08f,0.75f);
-  drawText(20,H-34,2.2f,"WASD MOVE  SHIFT SPRINT  X PASS/TACKLE  SPACE/K SHOOT  C SWITCH  P PAUSE",0.9f,0.95f,0.9f);
+  drawText(20,H-34,2.2f,"WASD MOVE  SHIFT SPRINT  X PASS  SPACE/K SHOOT  C SWITCH  V CAMERA  P PAUSE",0.9f,0.95f,0.9f);
   if(G.bannerT>0 && !G.banner.empty()){
     panel(W/2-330,H/2-120,660,92,0.03f,0.25f,0.14f,0.88f);
     drawTextC(W/2,H/2-92,6.0f,G.banner,1,0.9f,0.25f);
@@ -1115,12 +1170,12 @@ static void drawMenu(){
   begin2D();
   panel(0,0,W,H,0.02f,0.14f,0.08f,0.55f);
   drawTextC(W/2,110,11,"PORAG FOOTBALL",1,1,1);
-  drawTextC(W/2,215,3.2f,"3D FOOTBALL - PORAG VS VISITORS - 7 V 7",0.75f,1,0.85f);
+  drawTextC(W/2,215,3.2f,"3D FOOTBALL - PORAG VS VISITORS - 11 V 11",0.75f,1,0.85f);
   panel(W/2-330,300,660,250,0.03f,0.10f,0.07f,0.9f);
   if(G.state==4){
     drawTextC(W/2,325,4,"CONTROLS",1,0.9f,0.3f);
-    const char* lines[]={"WASD / ARROWS - MOVE","SHIFT - SPRINT","X - PASS / TACKLE (CAN FOUL!)","SPACE / K / L - SHOOT (AIM ASSIST)","C - SWITCH PLAYER","D - DIFFICULTY  1/2/3 - MATCH TIME","P - PAUSE"};
-    for(int i=0;i<7;i++) drawTextC(W/2,375+i*26,2.8f,lines[i],1,1,1);
+    const char* lines[]={"WASD / ARROWS - MOVE","SHIFT - SPRINT","X - PASS / TACKLE (CAN FOUL!)","SPACE / K / L - SHOOT (AIM ASSIST)","C - SWITCH PLAYER","V - CAMERA: BROADCAST / WIDE / CLOSE","D - DIFFICULTY  1/2/3 - MATCH TIME","P - PAUSE"};
+    for(int i=0;i<8;i++) drawTextC(W/2,368+i*25,2.8f,lines[i],1,1,1);
     drawTextC(W/2,575,3,"PRESS ENTER TO GO BACK",0.8f,0.9f,0.8f);
   } else {
     drawTextC(W/2,330,4.5f,"ENTER - PLAY MATCH",0.6f,1,0.7f);
@@ -1149,14 +1204,14 @@ static void render(float t){
     glClear(GL_DEPTH_BUFFER_BIT);
   }
   glMatrixMode(GL_PROJECTION); glLoadIdentity();
-  float aspect=(float)W/H, f=1.0f/tanf(28*PI/180);
+  { static float lastT=-1; float cdt=(lastT<0?0.016f:clampf(t-lastT,0,0.05f)); lastT=t;
+    updateCamera(t,cdt); }
+  float aspect=(float)W/H, f=1.0f/tanf(CAM.fov*0.5f*PI/180);
   float m[16]={f/aspect,0,0,0, 0,f,0,0, 0,0,-(300.1f)/(299.9f),-1, 0,0,-2*300*0.1f/299.9f,0};
   glLoadMatrixf(m);
   glMatrixMode(GL_MODELVIEW); glLoadIdentity();
-  float camX=clampf(G.bx*0.72f,-30,30);
-  // lookAt: eye (camX,34,52) -> (camX*1.05,0,-2), up Y. Build manually.
-  float ex=camX,ey=23,ez=41, tx=camX*1.08f,ty=0,tz=-4;
-  if(g_closeCam){ ex=1.5f;ey=4.6f;ez=15.5f;tx=0;ty=1.1f;tz=0; }
+  float ex=CAM.x,ey=CAM.y,ez=CAM.z, tx=CAM.tx,ty=CAM.ty,tz=CAM.tz;
+  if(g_closeCam){ ex=1.5f;ey=4.6f;ez=19.5f;tx=0;ty=1.1f;tz=0; }
   float zx=ex-tx,zy=ey-ty,zz=ez-tz; float zl=len2(len2(zx,zy),zz); zx/=zl;zy/=zl;zz/=zl;
   float xx=zz,xy=0,xz=-zx; float xl=len2(xx,xz); xx/=xl;xz/=xl; // cross(up,z) approx
   float yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
@@ -1224,7 +1279,7 @@ int main(int argc,char**argv){
   if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){ fprintf(stderr,"SDL: %s\n",SDL_GetError()); return 1; }
   initAudio();
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);
-  SDL_Window* win=SDL_CreateWindow("Porag Football 1.1.0",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,
+  SDL_Window* win=SDL_CreateWindow("Porag Football 1.2.0",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,
     SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE);
   if(!win){ fprintf(stderr,"Window: %s\n",SDL_GetError()); return 1; }
   SDL_GLContext ctx=SDL_GL_CreateContext(win);
@@ -1252,11 +1307,11 @@ int main(int argc,char**argv){
     // offside: receiver beyond second-last opponent
     startMatch(); G.state=1;
     G.bx=10; G.bz=0;
-    G.p[5].x=30; G.p[5].z=0;                       // Porag forward
+    G.p[9].x=30; G.p[5].z=0;                       // Porag forward
     G.p[TEAM_N].x=40; G.p[TEAM_N+1].x=20;          // GK + one defender behind him
     for(int i=TEAM_N+2;i<TEAM_N*2;i++) G.p[i].x=15;
-    bool off=isOffsidePos(5);
-    G.p[5].x=18; bool on=!isOffsidePos(5);
+    bool off=isOffsidePos(9);
+    G.p[9].x=18; bool on=!isOffsidePos(9);
     printf("TEST offside_detected=%d onside_ok=%d\n",off,on);
     rulesOk=rulesOk&&off&&on;
     // throw-in / corner / goal kick decisions
@@ -1270,10 +1325,10 @@ int main(int argc,char**argv){
     rulesOk=rulesOk&&th&&co&&gk;
     // foul in the box -> penalty; foul outside -> free kick
     startMatch(); G.state=1; G.foulCd=0; G.bx=PW/2-6; G.bz=0;
-    commitFoul(TEAM_N+1,5);
+    commitFoul(TEAM_N+1,9);
     bool pen=(G.setKind==5&&G.setTeam==0);
     startMatch(); G.state=1; G.foulCd=0; G.bx=0; G.bz=0;
-    commitFoul(TEAM_N+1,5);
+    commitFoul(TEAM_N+1,9);
     bool fk=(G.setKind==4&&G.setTeam==0);
     printf("TEST penalty_for_box_foul=%d freekick=%d\n",pen,fk);
     rulesOk=rulesOk&&pen&&fk;
@@ -1288,7 +1343,7 @@ int main(int argc,char**argv){
     int goals=0,trials=40;
     for(int tr2=0;tr2<trials;tr2++){
       startMatch(); G.state=1; G.clock=10; G.halfDone=true;
-      int shooter=5; G.controlled=shooter;
+      int shooter=9; G.controlled=shooter;
       float sx=PW/2-14-(tr2%4)*4, sz=((tr2*7)%17)-8;
       G.p[shooter].x=sx; G.p[shooter].z=sz;
       G.bx=sx+1; G.bz=sz; G.by=0.35f; giveBall(shooter);
@@ -1302,7 +1357,7 @@ int main(int argc,char**argv){
     rulesOk=rulesOk&&(goals>=trials*0.30f);
     {
       startMatch(); G.state=1; G.clock=10; G.halfDone=true;
-      int sh=5; G.controlled=sh;
+      int sh=9; G.controlled=sh;
       G.p[sh].x=25; G.p[sh].z=0; G.bx=26; G.bz=0; giveBall(sh);
       Input in{}; in.shoot=true; updateGame(1/60.0f,in);
       bool fired=(G.owner==-1&&G.bvx>10);
@@ -1320,6 +1375,27 @@ int main(int argc,char**argv){
       printf("TEST loose_ball_shot=%d\n",loose);
       rulesOk=rulesOk&&loose;
     }
+    // 11v11 + 4-4-2 formation + broadcast camera movement
+    startMatch();
+    int cnt[2]={0,0}, roles[2][4]={{0,0,0,0},{0,0,0,0}};
+    for(auto&pl:G.p){ cnt[pl.team]++; roles[pl.team][pl.role]++; }
+    bool formOk=(cnt[0]==11&&cnt[1]==11&&roles[0][0]==1&&roles[0][1]==4&&roles[0][2]==4&&roles[0][3]==2
+                 &&roles[1][0]==1&&roles[1][1]==4&&roles[1][2]==4&&roles[1][3]==2);
+    printf("TEST players=%dv%d formation_442=%d\n",cnt[0],cnt[1],formOk);
+    rulesOk=rulesOk&&formOk;
+    G.state=1; CAM.mode=0; CAM.init=false;
+    G.bx=0; G.bz=0; G.bvx=0; G.owner=6; updateCamera(0,0.016f,true);
+    float camX0=CAM.x, camZmid=CAM.z;
+    G.bx=38; G.owner=9; // attack near goal: camera pans right and zooms in
+    for(int i=0;i<240;i++) updateCamera(i/60.0f,1/60.0f);
+    bool camPan=(CAM.x>camX0+15), camZoom=(CAM.z<camZmid-5);
+    G.bx=0; G.owner=6; // back to midfield: zooms out again
+    for(int i=0;i<240;i++) updateCamera(4+i/60.0f,1/60.0f);
+    bool camOut=(CAM.z>camZmid-4);
+    bool camFinite=(CAM.x==CAM.x&&CAM.y==CAM.y&&CAM.z==CAM.z&&CAM.z<=60&&CAM.y<=38);
+    printf("TEST camera_pan=%d zoom_in=%d zoom_out=%d finite=%d cam=%.1f,%.1f,%.1f\n",
+           camPan,camZoom,camOut,camFinite,CAM.x,CAM.y,CAM.z);
+    rulesOk=rulesOk&&camPan&&camZoom&&camOut&&camFinite;
     printf("TEST rules_ok=%d\n",rulesOk);
     return (g&&rulesOk)?0:2;
   }
@@ -1328,12 +1404,12 @@ int main(int argc,char**argv){
     // line players up near the centre facing the camera for a close look
     for(int i=0;i<TEAM_N*2;i++){
       Player&pl=G.p[i];
-      pl.x=-10.5f+(i%7)*3.5f; pl.z=(i<TEAM_N?-2.0f:3.2f);
+      pl.x=-13.0f+(i%11)*2.6f; pl.z=(i<TEAM_N?-2.2f:3.4f);
       pl.fx=0.25f; pl.fz=1; pl.speed=(i%3==0?6:0); pl.phase=i*1.3f;
     }
-    G.p[5].kickAnim=0.3f;
-    G.bx=G.p[5].x+0.8f; G.bz=G.p[5].z+1.6f; G.by=0.35f; G.owner=-1;
-    G.controlled=5; G.refX=14; G.refZ=-6; G.refFx=-0.4f; G.refFz=1;
+    G.p[9].kickAnim=0.3f;
+    G.bx=G.p[9].x+0.8f; G.bz=G.p[9].z+1.6f; G.by=0.35f; G.owner=-1;
+    G.controlled=9; G.refX=16; G.refZ=-6; G.refFx=-0.4f; G.refFz=1;
     G.cardShow=1; G.cardT=2; G.bannerT=0; g_closeCam=true;
     render(1.0f); SDL_GL_SwapWindow(win); render(1.0f);
     bool ok=saveScreenshot(shotPath);
@@ -1348,6 +1424,7 @@ int main(int argc,char**argv){
     for(int i=0;i<420;i++){ Input in{}; in.mx=1; in.mz=(i%120<60?0.4f:-0.4f);
       if(i==300) in.pass=true;
       updateGame(1/60.0f,in); }
+    CAM.init=false; updateCamera(1.0f,0.016f,true);
     render(1.0f); SDL_GL_SwapWindow(win);
     render(1.0f);
     bool ok=saveScreenshot(shotPath);
@@ -1368,6 +1445,7 @@ int main(int argc,char**argv){
         if(G.state==0){
           if(k==SDLK_RETURN||k==SDLK_KP_ENTER) startMatch();
           else if(k==SDLK_h) G.state=4;
+          else if(k==SDLK_v) CAM.mode=(CAM.mode+1)%3;
           else if(k==SDLK_d) G.difficulty=(G.difficulty+1)%3;
           else if(k==SDLK_1) G.matchLen=180;
           else if(k==SDLK_2) G.matchLen=360;
@@ -1385,6 +1463,8 @@ int main(int argc,char**argv){
           else if(k==SDLK_x||k==SDLK_j) keyPass=true;
           else if(k==SDLK_SPACE||k==SDLK_k||k==SDLK_l) keyShoot=true;
           else if(k==SDLK_c||k==SDLK_TAB) keySwitch=true;
+          else if(k==SDLK_v){ CAM.mode=(CAM.mode+1)%3;
+            G.banner=std::string("CAMERA: ")+camModeName(); G.bannerT=1.4f; }
         }
       }
     }

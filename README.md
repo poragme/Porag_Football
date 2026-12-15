@@ -1,6 +1,11 @@
-# Porag Football 1.1.0
+# Porag Football 1.2.0
 
-3D football game in C++ (SDL2 + OpenGL) for Linux. 7v7, Porag (green) vs Visitors (red), AI opponents and goalkeepers, English voice commentary.
+3D football game in C++ (SDL2 + OpenGL) for Linux. 11v11 (4-4-2 formation), Porag (green) vs Visitors (red), AI opponents and goalkeepers, English voice commentary.
+
+## What's new in 1.2.0
+- Full 11v11: 11 players per team in a real 4-4-2 formation (goalkeeper, 4 defenders, 4 midfielders, 2 forwards) on a bigger pitch, with role-based AI positioning.
+- TV broadcast camera movement: smooth pan and zoom following the ball and attack direction, zoom in near the goals, zoom out in midfield, goal celebration close-up, set-piece camera for free kicks/penalties/corners, and a slow stadium orbit in the menu. Press V to switch Broadcast / Wide / Close.
+- All 1.1.0 rules, commentary, difficulty and shoot fixes kept.
 
 ## What's new in 1.1.0
 - Much more realistic players: human proportions, faces, varied skin tones, hairstyles and heights, detailed kits with shirt numbers, socks and boots, smoother run/kick animation, soft shadows, and a referee who shows cards.
@@ -10,7 +15,7 @@
 - Difficulty setting: Easy (default), Normal, Hard — press D in the menu. Match length 3/6/10 minutes — press 1/2/3.
 
 ## Install
-    sudo apt install ./porag-football_1.1.0_amd64.deb
+    sudo apt install ./porag-football_1.2.0_amd64.deb
 Then run `porag-football` or open "Porag Football" from the app menu.
 
 ## Controls
@@ -19,6 +24,7 @@ Then run `porag-football` or open "Porag Football" from the app menu.
 - X: pass (tackle when defending — hard tackles can foul!)
 - Space / K / L: shoot
 - C: switch player
+- V: camera (Broadcast / Wide / Close)
 - P: pause, Enter: play, H: controls, D: difficulty, 1/2/3: match length, Esc: quit
 
 Single player vs AI. Online multiplayer is not included (it needs a game server). Players are stylised 3D men, not photorealistic eFootball/FC models, so it runs smoothly on weak PCs with integrated graphics.
