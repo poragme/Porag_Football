@@ -1,6 +1,11 @@
-# Porag Football 1.2.0
+# Porag Football 1.3.0
 
 3D football game in C++ (SDL2 + OpenGL) for Linux. 11v11 (4-4-2 formation), Porag (green) vs Visitors (red), AI opponents and goalkeepers, English voice commentary.
+
+## What's new in 1.3.0
+- Real 3D player model: every player, goalkeeper and the referee now uses a human 3D model (decimated from a 215k-triangle GLB to about 4.5k triangles per player so 22 players run smoothly on integrated graphics), coloured in code by body region (skin, jersey, shorts, socks, boots, hair) with team kits, yellow goalkeepers, black-kit referee and shirt numbers.
+- Procedural animation: legs and arms swing while running, right-leg kick pose when shooting/passing, arms-up goal celebration, referee raises the card. The source model had no texture or animation, so movement is code-driven and stylised, not eFootball realism.
+- All 1.2.0 gameplay kept: 11v11, rules, AI, camera modes, Easy default, commentary.
 
 ## What's new in 1.2.0
 - Full 11v11: 11 players per team in a real 4-4-2 formation (goalkeeper, 4 defenders, 4 midfielders, 2 forwards) on a bigger pitch, with role-based AI positioning.
@@ -15,7 +20,7 @@
 - Difficulty setting: Easy (default), Normal, Hard — press D in the menu. Match length 3/6/10 minutes — press 1/2/3.
 
 ## Install
-    sudo apt install ./porag-football_1.2.0_amd64.deb
+    sudo apt install ./porag-football_1.3.0_amd64.deb
 Then run `porag-football` or open "Porag Football" from the app menu.
 
 ## Controls

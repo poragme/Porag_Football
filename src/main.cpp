@@ -1,4 +1,4 @@
-// Porag Football 1.1.0 - 3D football game in C++ (SDL2 + OpenGL fixed pipeline)
+// Porag Football 1.3.0 - real 3D player model (decimated from Fuad's GLB) - 3D football game in C++ (SDL2 + OpenGL fixed pipeline)
 // Runs on weak hardware: low-poly articulated players, no shaders required.
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <unistd.h>
 #include <limits.h>
+#include "player_model.h"
 
 static const float PI = 3.14159265f;
 static float clampf(float v,float a,float b){return v<a?a:(v>b?b:v);}
@@ -839,123 +840,95 @@ static void drawPlayer(const Player&pl,bool isControlled,float t,int idx=0,bool 
     glVertex3f(pl.x-0.35f,3.05f,pl.z);glVertex3f(pl.x+0.35f,3.05f,pl.z);glVertex3f(pl.x,2.65f,pl.z);
     glEnd();
   }
-  // per-player variation
   static const float skins[6][3]={{0.98f,0.76f,0.60f},{0.88f,0.62f,0.44f},{0.72f,0.50f,0.35f},
                                   {0.58f,0.38f,0.26f},{0.44f,0.29f,0.20f},{0.80f,0.58f,0.42f}};
   static const float hairs[5][3]={{0.08f,0.06f,0.05f},{0.25f,0.15f,0.08f},{0.55f,0.38f,0.18f},
                                   {0.75f,0.62f,0.35f},{0.35f,0.10f,0.06f}};
   const float* skin=skins[(idx*2+pl.team)%6];
   const float* hair=hairs[(idx+pl.team*2)%5];
-  int hairStyle=referee?0:(idx+pl.team)%5;      // 0 cap 1 mohawk 2 bald 3 long 4 curly
-  float hScale=referee?1.30f:1.22f+((idx*37)%10)*0.014f;  // varied heights
-  static const int numbers[TEAM_N]={1,4,5,6,8,9,10};
+  float hScale=referee?2.42f:2.30f+((idx*37)%10)*0.025f;  // model height 1.0 -> ~2.3 units
+  static const int numbers[TEAM_N]={1,2,3,4,5,6,7,8,9,10,11};
   int number=numbers[idx%TEAM_N];
-
-  glPushMatrix();
-  glTranslatef(pl.x,0,pl.z); glScalef(hScale,hScale,hScale);
-  glRotatef(ang,0,1,0);
-  float run=clampf(pl.speed/8,0,1.35f);
-  float swing=sinf(pl.phase)*0.85f*run;
-  float bob=fabsf(sinf(pl.phase))*0.07f*run;
-  bool celebrating=(G.state==2 && pl.team==G.lastScorer && !referee);
-  if(celebrating) bob=fabsf(sinf(t*7+pl.phase))*0.30f;
-  float lean=run*0.16f; // forward lean while sprinting
-  // kit colours: jersey, shorts, socks, trim
   float jr,jg,jb,sr,sg,sb,kr,kg,kb,tr,tg,tb;
   if(referee){ jr=0.10f;jg=0.10f;jb=0.12f; sr=0.08f;sg=0.08f;sb=0.08f; kr=0.08f;kg=0.08f;kb=0.08f; tr=0.95f;tg=0.80f;tb=0.10f; }
   else if(pl.role==0){ jr=0.98f;jg=0.78f;jb=0.08f; sr=0.10f;sg=0.10f;sb=0.12f; kr=0.10f;kg=0.10f;kb=0.10f; tr=0.10f;tg=0.10f;tb=0.10f; }
   else if(pl.team==0){ jr=0.04f;jg=0.52f;jb=0.28f; sr=0.96f;sg=0.96f;sb=0.96f; kr=0.04f;kg=0.45f;kb=0.25f; tr=1;tg=1;tb=1; }
   else { jr=0.82f;jg=0.10f;jb=0.14f; sr=0.07f;sg=0.07f;sb=0.28f; kr=0.82f;kg=0.10f;kb=0.14f; tr=1;tg=1;tb=1; }
+  float run=clampf(pl.speed/8,0,1.35f);
+  bool celebrating=(G.state==2 && pl.team==G.lastScorer && !referee);
+  float bob=fabsf(sinf(pl.phase))*0.06f*run;
+  if(celebrating) bob=fabsf(sinf(t*7+pl.phase))*0.28f;
+  float lean=run*0.10f;
+  float kickP=(pl.kickAnim>0)?sinf(PI*clampf(1.0f-pl.kickAnim/0.35f,0,1)):0;
+  float cosA=cosf(ang*PI/180), sinA=sinf(ang*PI/180);
 
-  // ---- legs: thigh (shorts+skin), knee, shin (sock), boot ----
-  for(int sd=-1;sd<=1;sd+=2){
-    float sw=(sd<0?swing:-swing);
-    bool kicking=(pl.kickAnim>0 && sd>0);
-    if(kicking) sw=-1.25f;
-    float knee=kicking?0.25f:clampf(-sw,0,1)*0.95f*run+0.08f;
-    glPushMatrix();
-    glTranslatef(sd*0.15f,1.02f+bob,0);
-    glRotatef(sw*57.3f,1,0,0);
-    limbSeg(0.30f,0.135f,0.115f,sr,sg,sb);                    // shorts leg
-    glTranslatef(0,-0.30f,0);
-    limbSeg(0.18f,0.105f,0.085f,skin[0],skin[1],skin[2]);     // thigh skin
-    glTranslatef(0,-0.18f,0);
-    glRotatef(-knee*57.3f,1,0,0);                             // knee bend
-    limbSeg(0.40f,0.080f,0.058f,kr,kg,kb);                    // sock / shin
-    glTranslatef(0,-0.42f,0.05f);
-    // boot with toe and accent stripe
-    box(0,-0.055f,0.03f,0.13f,0.09f,0.34f,0.07f,0.07f,0.09f);
-    box(0,-0.02f,0.16f,0.135f,0.035f,0.10f,tr,tg,tb);
-    glPopMatrix();
-  }
-  // ---- hips / shorts ----
-  cylY(0,0.86f+bob,0,0.30f,0.27f,0.24f,sr,sg,sb,1.05f,0.72f);
-  box(0,0.88f+bob,0.17f,0.40f,0.05f,0.03f,tr,tg,tb);          // shorts trim
-  // ---- torso: tapered jersey with chest stripe + side panels ----
   glPushMatrix();
-  glTranslatef(0,1.12f+bob,0); glRotatef(lean*57.3f,1,0,0);
-  cylY(0,0,0,0.58f,0.235f,0.285f,jr,jg,jb,1.12f,0.66f);
-  cylY(0,0.34f,0,0.10f,0.272f,0.282f,tr,tg,tb,1.13f,0.67f);   // chest band
-  cylY(0,0.02f,0,0.05f,0.240f,0.245f,tr,tg,tb,1.13f,0.67f);   // hem
-  ellipsoid(0,0.58f,0,0.30f,0.11f,0.19f,jr,jg,jb);            // shoulders
+  glTranslatef(pl.x,bob,pl.z);
+  glRotatef(ang,0,1,0);
+  glScalef(hScale,hScale,hScale);
+  glBegin(GL_TRIANGLES);
+  for(int ti=0;ti<PM_TRIS*3;ti++){
+    int vi=PM_IDX[ti];
+    float x=PM_POS[vi*3], y=PM_POS[vi*3+1], z=PM_POS[vi*3+2];
+    float nx=PM_NORM[vi*3], ny=PM_NORM[vi*3+1], nz=PM_NORM[vi*3+2];
+    int reg=PM_REGION[vi];
+    float ox=x, oy=y, oz=z;
+    // --- procedural run animation: swing legs/arms around hip/shoulder ---
+    float sideF=clampf(x/0.07f,-1,1);            // -1 left .. +1 right, smooth at centre
+    if(y<0.60f){                                  // legs + shorts hem
+      float w=clampf((0.60f-y)/0.45f,0,1); w=w*w*(3-2*w);
+      float a=sinf(pl.phase)*0.80f*run*sideF;
+      if(x>0.02f) a+=kickP*1.15f;                 // right-leg kick
+      a*=w;
+      float dy=0.58f-oy;
+      oy=0.58f-dy*cosf(a);
+      oz+=dy*sinf(a);
+      if(run>0.05f && y<0.30f) oy+=std::max(0.0f,-sinf(pl.phase)*sideF)*0.05f*run; // knee lift feel
+    }
+    if(fabsf(x)>0.115f && y>0.38f && y<0.86f){    // arms swing opposite to legs
+      float w=clampf((0.84f-y)/0.40f,0,1); w=w*w*(3-2*w);
+      float a=-sinf(pl.phase)*0.65f*run*sideF*w;
+      if(celebrating) a=0;
+      float dy=0.82f-oy;
+      oy=0.82f-dy*cosf(a);
+      oz+=dy*sinf(a);
+      if(celebrating){ // arms up: lift hands above shoulders
+        float lift=w*0.55f;
+        oy+=lift; ox*=1.0f-w*0.25f;
+      }
+      if(referee&&G.cardT>0&&x>0.115f){ oy+=w*0.55f; oz+=w*0.10f; } // card arm up
+    }
+    oz+=lean*std::max(0.0f,y-0.55f);              // forward lean
+    // --- colour by region ---
+    float r,g,b;
+    switch(reg){
+      case 2: // jersey, with trim chest band
+        if(y>0.695f&&y<0.735f&&fabsf(x)<0.15f){r=tr;g=tg;b=tb;}
+        else {r=jr;g=jg;b=jb;}
+        break;
+      case 3: r=sr;g=sg;b=sb; break;
+      case 4: r=kr;g=kg;b=kb; break;
+      case 5: r=0.07f;g=0.07f;b=0.09f; break;
+      case 6: r=hair[0];g=hair[1];b=hair[2]; break;
+      default: r=skin[0];g=skin[1];b=skin[2]; break;
+    }
+    float wnx=nx*cosA+nz*sinA, wnz=-nx*sinA+nz*cosA;
+    float sh=shadeOf(wnx,ny,wnz);
+    glColor3f(std::min(1.0f,r*sh),std::min(1.0f,g*sh),std::min(1.0f,b*sh));
+    glVertex3f(ox,oy,oz);
+  }
+  glEnd();
   if(!referee){ // shirt number on the back
     char nb[4]; snprintf(nb,sizeof(nb),"%d",number);
-    textPlane(0,0.16f,-0.205f,0.052f,nb,tr,tg,tb,true);
+    textPlane(0,0.60f,-0.105f,0.026f,nb,tr,tg,tb,true);
   }
-  // ---- arms: sleeve, elbow, forearm, hand ----
-  for(int sd=-1;sd<=1;sd+=2){
-    float sw=(sd<0?-swing:swing)*0.85f;
-    float raise=0;
-    if(celebrating) raise=2.75f;
-    if(referee&&G.cardT>0&&sd>0) raise=2.9f;                  // referee shows the card
-    glPushMatrix();
-    glTranslatef(sd*0.33f,0.55f,0);
-    glRotatef((raise?raise:sw)*57.3f,1,0,0);
-    glRotatef(sd*(raise?0.25f:0.14f)*57.3f,0,0,1);
-    limbSeg(0.26f,0.095f,0.080f,jr,jg,jb);                    // sleeve
-    glTranslatef(0,-0.26f,0);
-    glRotatef(-(raise?0.1f:0.55f+run*0.4f)*57.3f,1,0,0);      // elbow bend
-    limbSeg(0.28f,0.068f,0.052f,skin[0],skin[1],skin[2]);     // forearm
-    ellipsoid(0,-0.32f,0,0.055f,0.075f,0.055f,skin[0],skin[1],skin[2],8,10); // hand
-    if(referee&&G.cardT>0&&sd>0){                             // the card itself
-      float cr=G.cardShow==2?0.9f:0.98f, cg=G.cardShow==2?0.1f:0.85f, cb=0.08f;
-      box(0,-0.42f,0.03f,0.16f,0.22f,0.02f,cr,cg,cb);
-    }
-    glPopMatrix();
+  if(referee&&G.cardT>0){ // the card in the raised hand
+    float cr=G.cardShow==2?0.9f:0.98f, cg=G.cardShow==2?0.1f:0.85f, cb=0.08f;
+    box(0.17f,1.02f,0.10f,0.075f,0.11f,0.012f,cr,cg,cb);
   }
-  // ---- neck + head with face ----
-  cylY(0,0.62f,0,0.14f,0.075f,0.070f,skin[0]*0.92f,skin[1]*0.92f,skin[2]*0.92f);
-  float hy=0.92f;
-  ellipsoid(0,hy,0,0.155f,0.195f,0.165f,skin[0],skin[1],skin[2],14,18);   // head
-  ellipsoid(0,hy-0.10f,0.045f,0.115f,0.10f,0.12f,skin[0],skin[1],skin[2],10,14); // jaw/cheeks
-  ellipsoid(-0.155f,hy,0,0.035f,0.055f,0.045f,skin[0],skin[1],skin[2],8,10);     // ears
-  ellipsoid( 0.155f,hy,0,0.035f,0.055f,0.045f,skin[0],skin[1],skin[2],8,10);
-  ellipsoid(0,hy-0.02f,0.165f,0.032f,0.05f,0.04f,skin[0]*0.95f,skin[1]*0.95f,skin[2]*0.95f,8,10); // nose
-  for(int sd=-1;sd<=1;sd+=2){ // eyes: white + pupil + brow
-    ellipsoid(sd*0.062f,hy+0.035f,0.148f,0.030f,0.022f,0.018f,0.98f,0.98f,0.98f,8,10);
-    ellipsoid(sd*0.062f,hy+0.035f,0.163f,0.014f,0.016f,0.010f,0.05f,0.04f,0.04f,8,10);
-    box(sd*0.062f,hy+0.085f,0.150f,0.075f,0.016f,0.02f,hair[0],hair[1],hair[2]);
-  }
-  box(0,hy-0.115f,0.150f,0.075f,0.018f,0.02f,0.45f,0.22f,0.20f);          // mouth
-  // hair styles
-  if(hairStyle==0){ // cap
-    ellipsoid(0,hy+0.075f,-0.025f,0.165f,0.145f,0.175f,hair[0],hair[1],hair[2],12,16);
-  } else if(hairStyle==1){ // mohawk
-    for(int i=0;i<5;i++) box(0,hy+0.16f,0.10f-i*0.055f,0.05f,0.13f,0.06f,hair[0],hair[1],hair[2]);
-    ellipsoid(0,hy+0.10f,-0.03f,0.16f,0.10f,0.17f,hair[0],hair[1],hair[2],10,14);
-  } else if(hairStyle==3){ // long hair
-    ellipsoid(0,hy+0.07f,-0.03f,0.17f,0.15f,0.18f,hair[0],hair[1],hair[2],12,16);
-    box(0,hy-0.28f,-0.14f,0.26f,0.42f,0.08f,hair[0],hair[1],hair[2]);
-  } else if(hairStyle==4){ // curly
-    for(int i=0;i<9;i++){
-      float a=i*2.4f;
-      ellipsoid(cosf(a)*0.10f,hy+0.13f+((i%3)*0.03f),sinf(a)*0.10f-0.02f,
-                0.065f,0.065f,0.065f,hair[0],hair[1],hair[2],8,10);
-    }
-  } // style 2 = bald
-  glPopMatrix(); // torso lean
   glPopMatrix();
 }
+
 static void drawGoal(float gx,int dir){
   float w=GOAL_W/2;
   // posts + crossbar (white boxes)
@@ -1279,7 +1252,7 @@ int main(int argc,char**argv){
   if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){ fprintf(stderr,"SDL: %s\n",SDL_GetError()); return 1; }
   initAudio();
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);
-  SDL_Window* win=SDL_CreateWindow("Porag Football 1.2.0",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,
+  SDL_Window* win=SDL_CreateWindow("Porag Football 1.3.0",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,
     SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE);
   if(!win){ fprintf(stderr,"Window: %s\n",SDL_GetError()); return 1; }
   SDL_GLContext ctx=SDL_GL_CreateContext(win);
